@@ -54,7 +54,7 @@ else{
         const b=F.writeBatch(fs);
         for(const[col,rows]of Object.entries(seed))for(const r of rows){const{id,...data}=r;b.set(F.doc(fs,'groups',g,col,id),col==='expenses'?r:data)}
         await b.commit();
-        const link=location.origin+'/?g='+encodeURIComponent(g);
+        const link=new URL('./?g='+encodeURIComponent(g),location.href).href;
         $('out').innerHTML='';
         const p=document.createElement('p');p.className='ok';p.textContent='Gotowe. Dane są w Firebase. Link dla grupy:';
         const a=document.createElement('a');a.href=link;a.textContent=link;
