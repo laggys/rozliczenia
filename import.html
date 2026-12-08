@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<script src="firebase-config.js"></script>
+<title>Import danych rozliczeń</title>
+<style>
+body{margin:0;font:16px/1.55 system-ui,sans-serif;background:#fbf7f2;color:#1a1633}
+main{max-width:560px;margin:0 auto;padding:32px 18px}
+h1{font-size:28px;margin:0 0 12px}
+.card{background:#fff;border:1px solid #e6dfd5;border-radius:14px;padding:18px;margin:14px 0}
+button{font:inherit;font-weight:700;min-height:48px;padding:0 22px;border:0;border-radius:12px;background:#e4007c;color:#fff;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.ok{color:#0f7a52;font-weight:700}.err{color:#c0124f;font-weight:700}
+a{color:#1f3a93;font-weight:600;word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+  <h1>Import danych z Claude</h1>
+  <p>Ta strona jednorazowo kopiuje rozliczenie „Meksyk” (wydatki, spłaty, kursy, osoby) do bazy Firebase tej grupy.</p>
+  <div class="card">
+    <div id="info">Wczytywanie…</div>
+    <p><button id="go" disabled>Importuj dane</button></p>
+    <div id="out"></div>
+  </div>
+  <p style="font-size:14px;color:#5d5873">Import nadpisuje tylko wpisy o tych samych identyfikatorach i niczego innego nie usuwa. Nie uruchamiaj go ponownie po tym, jak zaczniecie usuwać lub edytować stare wpisy — przywróciłby ich wersję z Claude.</p>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const g=new URLSearchParams(location.search).get('g')||'';
+const say=(el,t,cls)=>{el.textContent=t;el.className=cls||''};
+if(!/^[A-Za-z0-9_-]{20,64}$/.test(g)){say($('info'),'Brak klucza grupy w adresie. Otwórz tę stronę z końcówką ?g=TWÓJ_KLUCZ.','err')}
+else{
+  try{
+    const FB='https://www.gstatic.com/firebasejs/10.12.2/';
+    const conf=window.FIREBASE_CONFIG||await (async()=>{const r=await fetch('/__/firebase/init.json');if(!r.ok)throw new Error('Brak konfiguracji Firebase');return r.json()})();
+    const A=await import(FB+'firebase-app.js'),F=await import(FB+'firebase-firestore.js');
+    const fs=F.getFirestore(A.initializeApp(conf));
+    const enc=await (await fetch('seed.enc.json',{cache:'no-store'})).json();
+    const u8=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
+    const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(g),'PBKDF2',false,['deriveKey']);
+    const aes=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:u8(enc.salt),iterations:enc.iter},base,{name:'AES-GCM',length:256},false,['decrypt']);
+    let seed;try{seed=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u8(enc.iv)},aes,u8(enc.ct))))}
+    catch(e){throw new Error('zły klucz grupy — dane z Claude da się odszyfrować tylko kluczem, dla którego je przygotowano')}
+    const now=await F.getDocs(F.collection(fs,'groups',g,'expenses'));
+    say($('info'),`Do zaimportowania: ${seed.expenses.length} wpisów, ${seed.settlements.length} rozliczenie. W bazie tej grupy jest teraz ${now.size} wpisów.`);
+    $('go').disabled=false;
+    $('go').onclick=async()=>{
+      $('go').disabled=true;say($('out'),'Zapisywanie…');
+      try{
+        const b=F.writeBatch(fs);
+        for(const[col,rows]of Object.entries(seed))for(const r of rows){const{id,...data}=r;b.set(F.doc(fs,'groups',g,col,id),col==='expenses'?r:data)}
+        await b.commit();
+        const link=location.origin+'/?g='+encodeURIComponent(g);
+        $('out').innerHTML='';
+        const p=document.createElement('p');p.className='ok';p.textContent='Gotowe. Dane są w Firebase. Link dla grupy:';
+        const a=document.createElement('a');a.href=link;a.textContent=link;
+        $('out').append(p,a);
+      }catch(e){say($('out'),'Nie udało się: '+(e.message||e),'err');$('go').disabled=false}
+    };
+  }catch(e){say($('info'),'Nie można połączyć z Firebase: '+(e.message||e),'err')}
+}
+</script>
+</body>
+</html>

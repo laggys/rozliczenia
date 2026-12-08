@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Dane grupy: groups/<klucz z linku>/{expenses|settlements|config}/<id>.
+    // Kto zna klucz (min. 20 znaków), ten czyta i zapisuje. Listy grup nie da się pobrać,
+    // bo nie ma reguły dla samej kolekcji "groups".
+    match /groups/{group}/{coll}/{id} {
+      function okPath() {
+        return group.size() >= 20 && coll in ['expenses', 'settlements', 'config'];
+      }
+      allow read, delete: if okPath();
+      allow create, update: if okPath()
+        && request.resource.data.keys().size() <= 20
+        && (coll != 'expenses' || (request.resource.data.amount is number
+                                   && request.resource.data.cur is string
+                                   && request.resource.data.payer is string
+                                   && request.resource.data['for'] is list));
+    }
+  }
+}
